@@ -1,8 +1,9 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { createWorkflow } from '../ai/orchestrator';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { getCachedAnalysis, setCachedAnalysis } from '../cache';
+import { AuthRequest } from '../middleware/auth.middleware';
 
 const prisma = new PrismaClient();
 
@@ -28,17 +29,17 @@ async function logAgent(analysisId: string, agentName: string, input: any, runne
   }
 }
 
-export const analyzeIdea = async (req: Request, res: Response): Promise<void> => {
+export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { idea, audience, country, userId } = req.body;
 
-    if (!idea) {
+    if (!idea || typeof idea !== 'string' || idea.trim().length === 0) {
       res.status(400).json({ error: 'Startup idea is required' });
       return;
     }
 
-    // Use passed userId, or create a guest user
-    let actualUserId = userId;
+    // Prefer verified JWT userId; fallback to body.userId or guest user
+    let actualUserId = req.user?.userId || userId;
     if (!actualUserId) {
       let guestUser = await prisma.user.findUnique({ where: { email: 'guest@launchlens.ai' } });
       if (!guestUser) {
@@ -52,7 +53,6 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
             }
           });
         } catch (err: any) {
-          // If another concurrent request just created the user, fetch it instead
           if (err.code === 'P2002') {
             guestUser = await prisma.user.findUnique({ where: { email: 'guest@launchlens.ai' } });
           } else {
@@ -71,9 +71,9 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
     const project = await prisma.project.create({
       data: {
         userId: actualUserId,
-        idea,
-        audience,
-        country
+        idea: idea.trim(),
+        audience: audience?.trim() || 'Global',
+        country: country?.trim() || 'Worldwide'
       }
     });
 
@@ -87,7 +87,7 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
     console.log(`Starting LangGraph AI Workflow for Analysis ${analysis.id}...`);
 
     // 2. Check Redis cache first
-    let finalState = await getCachedAnalysis(idea);
+    let finalState = await getCachedAnalysis(idea.trim());
     let totalMs = 0;
 
     if (finalState) {
@@ -97,24 +97,27 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
       const startTime = Date.now();
       const workflow = createWorkflow();
       try {
-        finalState = await logAgent(analysis.id, 'LangGraph Pipeline', { idea, audience, country }, async () => {
-          return await workflow.invoke({ idea, audience, country });
+        finalState = await logAgent(analysis.id, 'LangGraph Pipeline', { idea: idea.trim(), audience, country }, async () => {
+          return await workflow.invoke({
+            idea: idea.trim(),
+            audience: audience?.trim() || 'Global',
+            country: country?.trim() || 'Worldwide'
+          });
         });
       } catch (pipelineError) {
         console.error('AI Pipeline failed:', pipelineError);
-        // Mark analysis as FAILED so it doesn't stay stuck as PROCESSING
         await prisma.analysis.update({
           where: { id: analysis.id },
           data: { status: 'FAILED' }
         });
-        res.status(500).json({ error: 'AI analysis pipeline failed. This is likely a rate limit issue — please try again in a minute.' });
+        res.status(500).json({ error: 'AI analysis pipeline failed. Please try again in a moment.' });
         return;
       }
       totalMs = Date.now() - startTime;
       console.log(`✅ AI Pipeline completed in ${(totalMs / 1000).toFixed(1)}s`);
 
       // Cache the result for future identical queries
-      await setCachedAnalysis(idea, finalState);
+      await setCachedAnalysis(idea.trim(), finalState);
     }
 
     // Log individual agent outputs for observability
@@ -133,7 +136,7 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
           data: {
             analysisId: analysis.id,
             agentName: agent.name,
-            input: { idea },
+            input: { idea: idea.trim() },
             output: agent.output,
             status: 'COMPLETED',
             executionMs: Math.round(totalMs / agentOutputs.length)
@@ -183,12 +186,62 @@ export const analyzeIdea = async (req: Request, res: Response): Promise<void> =>
   }
 };
 
-// GET /api/analyze/history?userId=xxx
-export const getHistory = async (req: Request, res: Response): Promise<void> => {
+// GET /api/analyze/:id
+export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = req.query.userId as string;
+    const { id } = req.params;
+    if (!id) {
+      res.status(400).json({ error: 'Analysis ID is required' });
+      return;
+    }
+
+    const analysis = await prisma.analysis.findUnique({
+      where: { id },
+      include: {
+        project: true,
+        reports: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        competitors: true,
+        agentLogs: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    if (!analysis) {
+      res.status(404).json({ error: 'Analysis not found' });
+      return;
+    }
+
+    const reportContent = (analysis.reports[0]?.content as any) || null;
+
+    res.json({
+      analysisId: analysis.id,
+      idea: analysis.project.idea,
+      audience: analysis.project.audience,
+      country: analysis.project.country,
+      score: analysis.score,
+      status: analysis.status,
+      createdAt: analysis.createdAt,
+      report: reportContent,
+      competitors: analysis.competitors,
+      agentLogs: analysis.agentLogs,
+    });
+  } catch (error) {
+    console.error('Fetch analysis error:', error);
+    res.status(500).json({ error: 'Failed to fetch analysis' });
+  }
+};
+
+// GET /api/analyze/history
+export const getHistory = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    // Prefer verified JWT userId
+    const userId = req.user?.userId || (req.query.userId as string);
     if (!userId) {
-      res.status(400).json({ error: 'userId is required' });
+      res.status(400).json({ error: 'Authentication required to view history' });
       return;
     }
 
@@ -211,6 +264,8 @@ export const getHistory = async (req: Request, res: Response): Promise<void> => 
       return {
         id: p.id,
         idea: p.idea,
+        audience: p.audience,
+        country: p.country,
         date: p.createdAt,
         score: analysis?.score || null,
         status: analysis?.status || 'PENDING',
@@ -223,5 +278,52 @@ export const getHistory = async (req: Request, res: Response): Promise<void> => 
   } catch (error) {
     console.error('History fetch error:', error);
     res.status(500).json({ error: 'Failed to fetch history' });
+  }
+};
+
+// DELETE /api/analyze/:id
+export const deleteAnalysis = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required to delete analysis' });
+      return;
+    }
+
+    const analysis = await prisma.analysis.findUnique({
+      where: { id },
+      include: { project: true },
+    });
+
+    if (!analysis) {
+      res.status(404).json({ error: 'Analysis not found' });
+      return;
+    }
+
+    if (analysis.project.userId !== userId) {
+      res.status(403).json({ error: 'Forbidden: You do not own this analysis' });
+      return;
+    }
+
+    const projectId = analysis.projectId;
+
+    await prisma.$transaction([
+      prisma.agentLog.deleteMany({ where: { analysisId: id } }),
+      prisma.competitor.deleteMany({ where: { analysisId: id } }),
+      prisma.report.deleteMany({ where: { analysisId: id } }),
+      prisma.analysis.delete({ where: { id } }),
+    ]);
+
+    const remaining = await prisma.analysis.count({ where: { projectId } });
+    if (remaining === 0) {
+      await prisma.project.delete({ where: { id: projectId } }).catch(() => {});
+    }
+
+    res.json({ message: 'Analysis deleted successfully' });
+  } catch (error) {
+    console.error('Delete analysis error:', error);
+    res.status(500).json({ error: 'Failed to delete analysis' });
   }
 };

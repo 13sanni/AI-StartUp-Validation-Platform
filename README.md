@@ -4,7 +4,7 @@
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
-![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?logo=prisma&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-5-2D3748?logo=prisma&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-Multi--Agent-FF6F00)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
@@ -182,7 +182,9 @@ docker-compose up --build
 - `POST /api/auth/register` - Register a new user
 - `POST /api/auth/login` - Authenticate a user and receive JWT
 - `POST /api/analyze` - Submit a new startup idea for validation
-- `GET /api/analyze/history` - Retrieve past analyses history
+- `GET /api/analyze/history` - Retrieve past analyses history (authenticated)
+- `GET /api/analyze/:id` - Retrieve full analysis, report, and agent observability logs by ID
+- `DELETE /api/analyze/:id` - Delete an analysis and related data (authenticated)
 
 ## Database Schema
 - **User**: `id`, `email`, `password`, `name`, `createdAt`, `updatedAt`

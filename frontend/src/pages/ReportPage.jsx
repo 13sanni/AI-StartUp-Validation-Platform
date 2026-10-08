@@ -1,13 +1,15 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Award, TrendingUp, Users, Shield, Map, Code,
   ArrowRight, ChevronRight, Target,
   Zap, AlertTriangle, Eye, Rocket, Download,
+  Activity, Clock, Loader2, CheckCircle2,
 } from 'lucide-react'
 import CountUp from 'react-countup'
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
+import { API_URL, getAuthHeaders } from '../lib/api'
 
 // ─── Animation Variants ──────────────────────────────
 const fadeUp = {
@@ -94,18 +96,84 @@ function SwotCard({ title, items, color, icon: Icon }) {
 export default function ReportPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { id } = useParams()
   const reportRef = useRef(null)
   const [exporting, setExporting] = useState(false)
-  
-  // The API returns { message, analysisId, report: StartupState }
-  // or inside analysis logic we pass the report object directly
-  const data = location.state?.report || location.state;
+
+  const stateData = location.state?.report || (location.state?.idea ? location.state : null);
+  const [reportData, setReportData] = useState(stateData);
+  const [agentLogs, setAgentLogs] = useState(location.state?.agentLogs || []);
+  const [loading, setLoading] = useState(!stateData && !!id);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!data || !data.idea) navigate('/', { replace: true })
-  }, [data, navigate])
+    // If state data already present, fetch agentLogs if missing and id is available
+    if (stateData) {
+      const targetId = id || location.state?.analysisId;
+      if (targetId && agentLogs.length === 0) {
+        fetch(`${API_URL}/api/analyze/${targetId}`, { headers: getAuthHeaders() })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((res) => {
+            if (res?.agentLogs) setAgentLogs(res.agentLogs);
+          })
+          .catch(() => {});
+      }
+      return;
+    }
 
-  if (!data || !data.idea) return null
+    // Direct URL access or page refresh (/report/:id)
+    if (id) {
+      setLoading(true);
+      fetch(`${API_URL}/api/analyze/${id}`, { headers: getAuthHeaders() })
+        .then(async (res) => {
+          if (!res.ok) throw new Error('Report not found');
+          return res.json();
+        })
+        .then((result) => {
+          const actualReport = result.report || {
+            idea: result.idea,
+            audience: result.audience,
+            country: result.country,
+          };
+          setReportData(actualReport);
+          if (result.agentLogs) setAgentLogs(result.agentLogs);
+        })
+        .catch((err) => {
+          setError(err.message || 'Failed to load report');
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    } else {
+      navigate('/', { replace: true });
+    }
+  }, [id, stateData, navigate]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center pt-20">
+        <Loader2 className="w-10 h-10 text-white animate-spin mb-4" />
+        <p className="text-white/60 text-sm">Loading validation report...</p>
+      </div>
+    );
+  }
+
+  if (error || (!reportData && !loading)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center pt-20">
+        <div className="glass-card p-10 max-w-md text-center">
+          <AlertTriangle className="w-12 h-12 text-yellow-500 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Report Unavailable</h2>
+          <p className="text-white/40 text-sm mb-6">{error || 'Unable to display report.'}</p>
+          <button className="btn-primary" onClick={() => navigate('/')}>
+            ← Return to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const data = reportData;
 
   const {
     idea,
@@ -151,6 +219,7 @@ export default function ReportPage() {
               {swot && <button onClick={() => document.getElementById('swot')?.scrollIntoView({ behavior: 'smooth' })} className="block text-left w-full text-sm text-white/50 hover:text-white transition-colors border-l-2 border-transparent hover:border-white pl-3 pb-1 pt-1">SWOT Analysis</button>}
               {productMVP && <button onClick={() => document.getElementById('roadmap')?.scrollIntoView({ behavior: 'smooth' })} className="block text-left w-full text-sm text-white/50 hover:text-white transition-colors border-l-2 border-transparent hover:border-white pl-3 pb-1 pt-1">MVP Roadmap</button>}
               {techStack && <button onClick={() => document.getElementById('tech')?.scrollIntoView({ behavior: 'smooth' })} className="block text-left w-full text-sm text-white/50 hover:text-white transition-colors border-l-2 border-transparent hover:border-white pl-3 pb-1 pt-1">Tech Stack</button>}
+              {agentLogs && agentLogs.length > 0 && <button onClick={() => document.getElementById('observability')?.scrollIntoView({ behavior: 'smooth' })} className="block text-left w-full text-sm text-white/50 hover:text-white transition-colors border-l-2 border-transparent hover:border-white pl-3 pb-1 pt-1">AI Observability</button>}
             </div>
           </div>
 
@@ -395,6 +464,40 @@ export default function ReportPage() {
                     </span>
                   ))}
                 </div>
+              </div>
+            </motion.div>
+          {/* ────── AGENT OBSERVABILITY ────── */}
+          {agentLogs && agentLogs.length > 0 && (
+            <motion.div variants={fadeUp} id="observability" className="glass-card p-8 mb-8 scroll-mt-24">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-2">
+                  <Activity size={18} className="text-white" />
+                  <h2 className="text-lg font-bold">Agent Pipeline Observability</h2>
+                </div>
+                <span className="text-xs text-white/40 font-mono">
+                  {agentLogs.length} agents executed
+                </span>
+              </div>
+              <div className="space-y-3 font-mono text-xs">
+                {agentLogs.map((log) => (
+                  <div key={log.id || log.agentName} className="flex items-center justify-between p-3.5 rounded-xl bg-white/[0.02] border border-white/5 hover:border-white/10 transition-colors">
+                    <div className="flex items-center gap-3">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      <span className="font-semibold text-white/90">{log.agentName}</span>
+                    </div>
+                    <div className="flex items-center gap-4 text-white/40">
+                      {log.executionMs !== null && log.executionMs !== undefined && (
+                        <span className="flex items-center gap-1 text-white/60">
+                          <Clock size={12} />
+                          {(log.executionMs / 1000).toFixed(1)}s
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] uppercase font-bold tracking-wider">
+                        {log.status || 'COMPLETED'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </motion.div>
           )}

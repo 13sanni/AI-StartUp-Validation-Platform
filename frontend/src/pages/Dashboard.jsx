@@ -3,9 +3,9 @@ import { motion } from 'framer-motion';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
 import { logout } from '../store/authSlice';
-import { FileText, LogOut, Plus, Clock, Loader2, Rocket } from 'lucide-react';
+import { FileText, LogOut, Plus, Clock, Loader2, Rocket, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { API_URL } from '../lib/api';
+import { API_URL, getAuthHeaders } from '../lib/api';
 
 export default function Dashboard() {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
@@ -30,7 +30,9 @@ export default function Dashboard() {
 
     const fetchHistory = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/analyze/history?userId=${user.id}`);
+        const res = await fetch(`${API_URL}/api/analyze/history?userId=${user.id}`, {
+          headers: getAuthHeaders(),
+        });
         const data = await res.json();
         if (data.history) {
           setValidations(data.history);
@@ -44,6 +46,26 @@ export default function Dashboard() {
 
     fetchHistory();
   }, [user?.id]);
+
+  const handleDelete = async (analysisId) => {
+    if (!analysisId) return;
+    if (!window.confirm('Are you sure you want to delete this validation?')) return;
+    try {
+      const res = await fetch(`${API_URL}/api/analyze/${analysisId}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setValidations((prev) => prev.filter((v) => v.analysisId !== analysisId));
+        toast.success('Validation deleted successfully');
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Failed to delete validation');
+      }
+    } catch {
+      toast.error('Network error deleting validation');
+    }
+  };
 
   const handleLogout = () => {
     dispatch(logout());
@@ -127,15 +149,30 @@ export default function Dashboard() {
                       <div className="text-xs text-white/40">Viability Score</div>
                     </div>
                   )}
-                  {val.report && (
-                    <button
-                      onClick={() => navigate('/report', { state: { report: val.report } })}
-                      className="btn-outline py-2"
-                    >
-                      <FileText size={16} />
-                      View Report
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {val.report && (
+                      <button
+                        onClick={() =>
+                          navigate(val.analysisId ? `/report/${val.analysisId}` : '/report', {
+                            state: { report: val.report, analysisId: val.analysisId },
+                          })
+                        }
+                        className="btn-outline py-2"
+                      >
+                        <FileText size={16} />
+                        View Report
+                      </button>
+                    )}
+                    {val.analysisId && (
+                      <button
+                        onClick={() => handleDelete(val.analysisId)}
+                        className="p-2.5 rounded-lg border border-white/10 hover:border-red-500/40 hover:bg-red-500/10 text-white/40 hover:text-red-400 transition-colors"
+                        title="Delete validation"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

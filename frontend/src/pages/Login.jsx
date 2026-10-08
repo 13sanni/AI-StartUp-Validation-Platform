@@ -51,23 +51,29 @@ export default function Login() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <div className="relative">
-                <Mail className="absolute left-3 top-3 text-white/30" size={18} />
+                <Mail className="absolute left-3.5 top-3.5 text-white/30" size={18} />
                 <input 
                   type="email" 
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-white/[0.04] border border-white/[0.07] rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-white/50 transition-colors"
+                  placeholder="founder@example.com"
+                  required
+                  aria-label="Email address"
+                  className="w-full bg-white/[0.04] border border-white/[0.07] rounded-xl py-3 pl-11 pr-4 text-white placeholder-white/20 focus:outline-none focus:border-white/50 transition-colors text-sm"
                 />
               </div>
             </div>
             <div>
               <div className="relative">
-                <Lock className="absolute left-3 top-3 text-white/30" size={18} />
+                <Lock className="absolute left-3.5 top-3.5 text-white/30" size={18} />
                 <input 
                   type="password" 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white/[0.04] border border-white/[0.07] rounded-xl py-3 pl-10 pr-4 text-white focus:outline-none focus:border-white/50 transition-colors"
+                  placeholder="••••••••"
+                  required
+                  aria-label="Password"
+                  className="w-full bg-white/[0.04] border border-white/[0.07] rounded-xl py-3 pl-11 pr-4 text-white placeholder-white/20 focus:outline-none focus:border-white/50 transition-colors text-sm"
                 />
               </div>
             </div>

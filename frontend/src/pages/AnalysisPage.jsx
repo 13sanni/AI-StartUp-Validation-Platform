@@ -6,7 +6,7 @@ import {
   Search, Users, DollarSign, Shield, Map, BarChart3,
   CheckCircle2, Loader2,
 } from 'lucide-react'
-import { API_URL } from '../lib/api'
+import { API_URL, getAuthHeaders } from '../lib/api'
 
 // ─── Analysis Steps ───────────────────────────────────
 const analysisSteps = [
@@ -76,12 +76,15 @@ function AnalysisPageContent() {
   const navigate = useNavigate()
   const location = useLocation()
   const idea = location.state?.idea || ''
+  const audience = location.state?.audience || 'Global'
+  const country = location.state?.country || 'Worldwide'
   const { user } = useSelector((state) => state.auth)
 
   const [currentStep, setCurrentStep] = useState(0)
   const [completedSteps, setCompletedSteps] = useState([])
   const [visibleLogs, setVisibleLogs] = useState([])
   const [progress, setProgress] = useState(0)
+  const [analysisId, setAnalysisId] = useState(null)
   const logRef = useRef(null)
 
   // Step progression
@@ -145,8 +148,13 @@ function AnalysisPageContent() {
       try {
         const res = await fetch(`${API_URL}/api/analyze`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idea, audience: 'Global', country: 'Worldwide', userId: user?.id || null }),
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            idea,
+            audience,
+            country,
+            userId: user?.id || null
+          }),
           signal: controller.signal
         });
         if (!res.ok) {
@@ -160,6 +168,9 @@ function AnalysisPageContent() {
           return;
         }
         const data = await res.json();
+        if (data.analysisId) {
+          setAnalysisId(data.analysisId);
+        }
         if (data.report) {
           setBackendResult(data.report);
         } else if (data.error) {
@@ -174,18 +185,19 @@ function AnalysisPageContent() {
     };
     runAnalysis();
     return () => controller.abort();
-  }, [idea]);
+  }, [idea, audience, country, user?.id]);
 
   // Navigate to report when both visual steps and backend are done
   useEffect(() => {
     if (!idea) return
     if (completedSteps.length === analysisSteps.length && backendResult) {
       const timer = setTimeout(() => {
-        navigate('/report', { state: { report: backendResult }, replace: true })
+        const targetPath = analysisId ? `/report/${analysisId}` : '/report';
+        navigate(targetPath, { state: { report: backendResult, analysisId }, replace: true });
       }, 1200)
       return () => clearTimeout(timer)
     }
-  }, [completedSteps, backendResult, idea, navigate])
+  }, [completedSteps, backendResult, idea, analysisId, navigate])
 
   // Redirect if no idea (must be after all hooks to satisfy rules of hooks)
   useEffect(() => {

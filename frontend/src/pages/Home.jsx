@@ -62,6 +62,9 @@ const stats = [
 export default function Home() {
   const navigate = useNavigate()
   const [idea, setIdea] = useState('')
+  const [audience, setAudience] = useState('')
+  const [country, setCountry] = useState('')
+  const [showMarketOptions, setShowMarketOptions] = useState(false)
   const [isFocused, setIsFocused] = useState(false)
 
   const handleSubmit = (e) => {
@@ -71,7 +74,13 @@ export default function Home() {
       toast.error('Please describe your startup idea in at least a few words.')
       return
     }
-    navigate('/analyzing', { state: { idea: trimmed } })
+    navigate('/analyzing', {
+      state: {
+        idea: trimmed,
+        audience: audience.trim() || 'Global',
+        country: country.trim() || 'Worldwide',
+      },
+    })
   }
 
   return (
@@ -145,8 +154,39 @@ export default function Home() {
                   "
                   maxLength={500}
                 />
-                <div className="flex items-center justify-between px-4 pb-3">
-                  <span className="text-xs text-white/25">{idea.length}/500</span>
+                {showMarketOptions && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-4 pb-3 pt-1 border-t border-white/5 animate-fadeIn">
+                    <div>
+                      <input
+                        type="text"
+                        value={audience}
+                        onChange={(e) => setAudience(e.target.value)}
+                        placeholder="Target audience (e.g. Gen Z, Doctors)"
+                        className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white placeholder-white/25 outline-none focus:border-white/30 transition-colors"
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        value={country}
+                        onChange={(e) => setCountry(e.target.value)}
+                        placeholder="Target region (e.g. United States, Global)"
+                        className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white placeholder-white/25 outline-none focus:border-white/30 transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center justify-between px-4 pb-3 pt-1">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-white/25">{idea.length}/500</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMarketOptions(!showMarketOptions)}
+                      className="text-xs text-white/40 hover:text-white transition-colors underline decoration-white/20 underline-offset-4"
+                    >
+                      {showMarketOptions ? '− Hide audience & region' : '+ Customize audience & region'}
+                    </button>
+                  </div>
                   <button
                     id="validate-button"
                     type="submit"
