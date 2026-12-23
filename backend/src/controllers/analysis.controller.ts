@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { createWorkflow } from '../ai/orchestrator';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { getCachedAnalysis, setCachedAnalysis } from '../cache';
+import { AnalysisInput, getCachedAnalysis, setCachedAnalysis } from '../cache';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 const prisma = new PrismaClient();
@@ -67,13 +67,17 @@ export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void
       }
     }
 
+    const input: AnalysisInput = {
+      idea: idea.trim(),
+      audience: audience?.trim() || 'Global',
+      country: country?.trim() || 'Worldwide'
+    };
+
     // 1. Create Project and Analysis in DB
     const project = await prisma.project.create({
       data: {
         userId: actualUserId,
-        idea: idea.trim(),
-        audience: audience?.trim() || 'Global',
-        country: country?.trim() || 'Worldwide'
+        ...input
       }
     });
 
@@ -87,7 +91,7 @@ export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void
     console.log(`Starting LangGraph AI Workflow for Analysis ${analysis.id}...`);
 
     // 2. Check Redis cache first
-    let finalState = await getCachedAnalysis(idea.trim());
+    let finalState = await getCachedAnalysis(input);
     let totalMs = 0;
 
     if (finalState) {
@@ -98,11 +102,7 @@ export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void
       const workflow = createWorkflow();
       try {
         finalState = await logAgent(analysis.id, 'LangGraph Pipeline', { idea: idea.trim(), audience, country }, async () => {
-          return await workflow.invoke({
-            idea: idea.trim(),
-            audience: audience?.trim() || 'Global',
-            country: country?.trim() || 'Worldwide'
-          });
+          return await workflow.invoke(input);
         });
       } catch (pipelineError) {
         console.error('AI Pipeline failed:', pipelineError);
@@ -117,7 +117,7 @@ export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void
       console.log(`✅ AI Pipeline completed in ${(totalMs / 1000).toFixed(1)}s`);
 
       // Cache the result for future identical queries
-      await setCachedAnalysis(idea.trim(), finalState);
+      await setCachedAnalysis(input, finalState);
     }
 
     // Log individual agent outputs for observability

@@ -1,12 +1,10 @@
+import 'dotenv/config'; // Must be first: cache.ts reads the REDIS_* variables as soon as it is imported
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import dotenv from 'dotenv';
 import authRoutes from './routes/auth.routes';
 import analysisRoutes from './routes/analysis.routes';
-
-dotenv.config();
 
 // ─── Startup Validation ─────────────────────────────────
 const requiredEnvVars = ['DATABASE_URL', 'JWT_SECRET', 'GOOGLE_API_KEY'] as const;

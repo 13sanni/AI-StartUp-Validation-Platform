@@ -1,67 +1,69 @@
 import Redis from 'ioredis';
 import crypto from 'crypto';
 
-// Connect to Redis — gracefully fall back if Redis is unavailable
-let redis: Redis | null = null;
+// Redis is optional: if it is down, every function here behaves like a cache miss
+// and the app still works. ioredis keeps reconnecting in the background, so caching
+// starts working again by itself once Redis is back.
+const options = {
+  maxRetriesPerRequest: 1,
+  enableOfflineQueue: false, // Redis down? Fail right away instead of making the user wait
+  commandTimeout: 2000, // Never let a slow Redis hold up a request for more than 2 seconds
+  retryStrategy: (times: number) => Math.min(times * 500, 30_000), // Wait longer each time, max 30s
+};
 
-try {
-  redis = new Redis({
-    host: process.env.REDIS_HOST || '127.0.0.1',
-    port: parseInt(process.env.REDIS_PORT || '6379'),
-    maxRetriesPerRequest: 1,
-    retryStrategy: (times) => {
-      if (times > 2) return null; // Stop retrying after 2 attempts
-      return Math.min(times * 200, 1000);
-    },
-    lazyConnect: true,
-  });
+// Hosted Redis gives you one REDIS_URL (with the password in it); local Redis uses host + port
+const redis = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, options)
+  : new Redis({
+      ...options,
+      host: process.env.REDIS_HOST || '127.0.0.1',
+      port: parseInt(process.env.REDIS_PORT || '6379', 10),
+    });
 
-  redis.on('error', () => {
-    console.log('⚠️  Redis unavailable — caching disabled (analyses will still work)');
-    redis = null;
-  });
+// Log only when the state changes, not on every reconnect attempt
+let warned = false;
+redis.on('ready', () => {
+  warned = false;
+  console.log('✅ Redis connected — caching enabled');
+});
+redis.on('error', (err: Error) => {
+  if (warned) return;
+  warned = true;
+  console.warn(`⚠️  Redis unavailable — caching disabled until it is back (${err.message})`);
+});
 
-  // Attempt connection
-  redis.connect().catch(() => {
-    redis = null;
-  });
-} catch {
-  redis = null;
+// Everything that changes the AI's answer must be part of the cache key
+export interface AnalysisInput {
+  idea: string;
+  audience: string;
+  country: string;
 }
 
-// Generate a deterministic cache key from the idea text
-function getCacheKey(idea: string): string {
-  const normalized = idea.trim().toLowerCase().replace(/\s+/g, ' ');
-  const hash = crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16);
+// Same input (ignoring capital letters and extra spaces) always gives the same key
+function getCacheKey({ idea, audience, country }: AnalysisInput): string {
+  const normalized = [idea, audience, country].map((s) => s.trim().toLowerCase().replace(/\s+/g, ' '));
+  const hash = crypto.createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
   return `analysis:${hash}`;
 }
 
 // Cache TTL: 24 hours (in seconds)
 const CACHE_TTL = 60 * 60 * 24;
 
-export async function getCachedAnalysis(idea: string): Promise<any | null> {
-  if (!redis) return null;
+export async function getCachedAnalysis(input: AnalysisInput): Promise<any | null> {
   try {
-    const key = getCacheKey(idea);
-    const cached = await redis.get(key);
-    if (cached) {
-      console.log(`✅ Cache HIT for idea: "${idea.slice(0, 40)}..."`);
-      return JSON.parse(cached);
-    }
-    console.log(`❌ Cache MISS for idea: "${idea.slice(0, 40)}..."`);
-    return null;
+    const cached = await redis.get(getCacheKey(input));
+    console.log(`${cached ? '✅ Cache HIT' : '❌ Cache MISS'} for idea: "${input.idea.slice(0, 40)}..."`);
+    return cached ? JSON.parse(cached) : null;
   } catch {
-    return null;
+    return null; // Redis is down: treat it as a miss
   }
 }
 
-export async function setCachedAnalysis(idea: string, result: any): Promise<void> {
-  if (!redis) return;
+export async function setCachedAnalysis(input: AnalysisInput, result: any): Promise<void> {
   try {
-    const key = getCacheKey(idea);
-    await redis.set(key, JSON.stringify(result), 'EX', CACHE_TTL);
-    console.log(`💾 Cached analysis for: "${idea.slice(0, 40)}..."`);
+    await redis.set(getCacheKey(input), JSON.stringify(result), 'EX', CACHE_TTL);
+    console.log(`💾 Cached analysis for: "${input.idea.slice(0, 40)}..."`);
   } catch {
-    // Silently fail — caching is optional
+    // Caching is optional, so a failed save must not fail the request
   }
 }
