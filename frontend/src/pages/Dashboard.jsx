@@ -30,9 +30,15 @@ export default function Dashboard() {
 
     const fetchHistory = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/analyze/history?userId=${user.id}`, {
+        const res = await fetch(`${API_URL}/api/analyze/history`, {
           headers: getAuthHeaders(),
         });
+        if (res.status === 401) {
+          // Token expired: log out, and the auth guard above redirects to /login
+          dispatch(logout());
+          toast.error('Your session has expired. Please log in again.');
+          return;
+        }
         const data = await res.json();
         if (data.history) {
           setValidations(data.history);
@@ -45,7 +51,7 @@ export default function Dashboard() {
     };
 
     fetchHistory();
-  }, [user?.id]);
+  }, [user?.id, dispatch]);
 
   const handleDelete = async (analysisId) => {
     if (!analysisId) return;

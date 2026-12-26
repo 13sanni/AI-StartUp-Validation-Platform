@@ -5,7 +5,7 @@ import { optionalAuth, requireAuth } from '../middleware/auth.middleware';
 const router = Router();
 
 router.post('/', optionalAuth, analyzeIdea);
-router.get('/history', optionalAuth, getHistory);
+router.get('/history', requireAuth, getHistory);
 router.get('/:id', optionalAuth, getAnalysisById);
 router.delete('/:id', requireAuth, deleteAnalysis);
 

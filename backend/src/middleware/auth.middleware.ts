@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
+// Shared account that owns every guest analysis. Nobody may log in to it or register it.
+export const GUEST_EMAIL = 'guest@launchlens.ai';
+
 export interface AuthRequest extends Request {
   user?: {
     userId: string;
@@ -30,19 +33,12 @@ export const requireAuth = (req: AuthRequest, res: Response, next: NextFunction)
   }
 };
 
+// Guests (no Authorization header) may continue. A bad or expired token gets a 401,
+// so a logged-in user's work is never silently saved as a guest's.
 export const optionalAuth = (req: AuthRequest, res: Response, next: NextFunction): void => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    const secret = process.env.JWT_SECRET;
-    if (secret) {
-      try {
-        const decoded = jwt.verify(token, secret) as { userId: string };
-        req.user = { userId: decoded.userId };
-      } catch {
-        // Token invalid or expired; proceed unauthenticated (guest)
-      }
-    }
+  if (!req.headers.authorization) {
+    next();
+    return;
   }
-  next();
+  requireAuth(req, res, next);
 };

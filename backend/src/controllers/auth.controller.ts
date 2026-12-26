@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
+import { GUEST_EMAIL } from '../middleware/auth.middleware';
 
 const prisma = new PrismaClient();
 
@@ -31,7 +32,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
-    if (existingUser) {
+    if (existingUser || email === GUEST_EMAIL) {
       res.status(400).json({ error: 'Email already exists' });
       return;
     }
@@ -68,7 +69,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
+    if (!user || user.email === GUEST_EMAIL) {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }

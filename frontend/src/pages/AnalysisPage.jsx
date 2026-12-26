@@ -152,8 +152,7 @@ function AnalysisPageContent() {
           body: JSON.stringify({
             idea,
             audience,
-            country,
-            userId: user?.id || null
+            country
           }),
           signal: controller.signal
         });

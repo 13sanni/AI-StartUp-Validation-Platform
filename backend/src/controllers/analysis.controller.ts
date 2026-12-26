@@ -2,8 +2,9 @@ import { Response } from 'express';
 import { createWorkflow } from '../ai/orchestrator';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { AnalysisInput, getCachedAnalysis, setCachedAnalysis } from '../cache';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, GUEST_EMAIL } from '../middleware/auth.middleware';
 
 const prisma = new PrismaClient();
 
@@ -31,30 +32,30 @@ async function logAgent(analysisId: string, agentName: string, input: any, runne
 
 export const analyzeIdea = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { idea, audience, country, userId } = req.body;
+    const { idea, audience, country } = req.body;
 
     if (!idea || typeof idea !== 'string' || idea.trim().length === 0) {
       res.status(400).json({ error: 'Startup idea is required' });
       return;
     }
 
-    // Prefer verified JWT userId; fallback to body.userId or guest user
-    let actualUserId = req.user?.userId || userId;
+    // Only trust the user ID from the verified JWT, never one sent in the request
+    let actualUserId = req.user?.userId;
     if (!actualUserId) {
-      let guestUser = await prisma.user.findUnique({ where: { email: 'guest@launchlens.ai' } });
+      let guestUser = await prisma.user.findUnique({ where: { email: GUEST_EMAIL } });
       if (!guestUser) {
         try {
-          const hashedPassword = await bcrypt.hash('guest_not_accessible', 10);
+          const hashedPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
           guestUser = await prisma.user.create({
             data: {
-              email: 'guest@launchlens.ai',
+              email: GUEST_EMAIL,
               password: hashedPassword,
               name: 'Guest User'
             }
           });
         } catch (err: any) {
           if (err.code === 'P2002') {
-            guestUser = await prisma.user.findUnique({ where: { email: 'guest@launchlens.ai' } });
+            guestUser = await prisma.user.findUnique({ where: { email: GUEST_EMAIL } });
           } else {
             throw err;
           }
@@ -198,7 +199,7 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
     const analysis = await prisma.analysis.findUnique({
       where: { id },
       include: {
-        project: true,
+        project: { include: { user: { select: { email: true } } } },
         reports: {
           orderBy: { createdAt: 'desc' },
           take: 1,
@@ -210,7 +211,12 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
       },
     });
 
-    if (!analysis) {
+    // Guest reports open for anyone with the link; all others only for their owner.
+    // Reply 404 (not 403) so a stranger can't tell that the report exists.
+    const canView =
+      analysis &&
+      (analysis.project.user.email === GUEST_EMAIL || analysis.project.userId === req.user?.userId);
+    if (!canView) {
       res.status(404).json({ error: 'Analysis not found' });
       return;
     }
@@ -238,10 +244,9 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
 // GET /api/analyze/history
 export const getHistory = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    // Prefer verified JWT userId
-    const userId = req.user?.userId || (req.query.userId as string);
+    const userId = req.user?.userId;
     if (!userId) {
-      res.status(400).json({ error: 'Authentication required to view history' });
+      res.status(401).json({ error: 'Authentication required to view history' });
       return;
     }
 

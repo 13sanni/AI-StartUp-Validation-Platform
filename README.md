@@ -183,7 +183,7 @@ docker-compose up --build
 - `POST /api/auth/login` - Authenticate a user and receive JWT
 - `POST /api/analyze` - Submit a new startup idea for validation
 - `GET /api/analyze/history` - Retrieve past analyses history (authenticated)
-- `GET /api/analyze/:id` - Retrieve full analysis, report, and agent observability logs by ID
+- `GET /api/analyze/:id` - Retrieve full analysis, report, and agent observability logs by ID (own reports only; guest reports open by link)
 - `DELETE /api/analyze/:id` - Delete an analysis and related data (authenticated)
 
 ## Database Schema
