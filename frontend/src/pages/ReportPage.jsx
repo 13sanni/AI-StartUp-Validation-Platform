@@ -466,6 +466,7 @@ export default function ReportPage() {
                 </div>
               </div>
             </motion.div>
+          )}
           {/* ────── AGENT OBSERVABILITY ────── */}
           {agentLogs && agentLogs.length > 0 && (
             <motion.div variants={fadeUp} id="observability" className="glass-card p-8 mb-8 scroll-mt-24">
