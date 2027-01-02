@@ -198,7 +198,7 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
     const analysis = await prisma.analysis.findUnique({
       where: { id },
       include: {
-        project: true,
+        project: { include: { user: { select: { email: true } } } },
         reports: {
           orderBy: { createdAt: 'desc' },
           take: 1,
@@ -212,6 +212,13 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
 
     if (!analysis) {
       res.status(404).json({ error: 'Analysis not found' });
+      return;
+    }
+
+    // Guest reports have no owner, so they stay open by id; all others are owner-only
+    const isGuestReport = analysis.project.user.email === 'guest@launchlens.ai';
+    if (!isGuestReport && analysis.project.userId !== req.user?.userId) {
+      res.status(403).json({ error: 'Forbidden: You do not own this analysis' });
       return;
     }
 
@@ -238,10 +245,10 @@ export const getAnalysisById = async (req: AuthRequest, res: Response): Promise<
 // GET /api/analyze/history
 export const getHistory = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    // Prefer verified JWT userId
-    const userId = req.user?.userId || (req.query.userId as string);
+    // Only trust the user id from the verified JWT
+    const userId = req.user?.userId;
     if (!userId) {
-      res.status(400).json({ error: 'Authentication required to view history' });
+      res.status(401).json({ error: 'Authentication required to view history' });
       return;
     }
 
